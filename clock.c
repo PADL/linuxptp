@@ -379,31 +379,6 @@ void clock_destroy(struct clock *c)
 	tc_cleanup();
 }
 
-static int clock_fault_timeout(struct port *port, int set)
-{
-	struct fault_interval i;
-
-	if (!set) {
-		pr_debug("clearing fault on %s", port_log_name(port));
-		return port_set_fault_timer_lin(port, 0);
-	}
-
-	fault_interval(port, last_fault_type(port), &i);
-
-	if (i.type == FTMO_LINEAR_SECONDS) {
-		pr_debug("waiting %d seconds to clear fault on %s",
-			 i.val, port_log_name(port));
-		return port_set_fault_timer_lin(port, i.val);
-	} else if (i.type == FTMO_LOG2_SECONDS) {
-		pr_debug("waiting 2^{%d} seconds to clear fault on %s",
-			 i.val, port_log_name(port));
-		return port_set_fault_timer_log(port, 1, i.val);
-	}
-
-	pr_err("Unsupported fault interval type %d", i.type);
-	return -1;
-}
-
 static void clock_freq_est_reset(struct clock *c)
 {
 	c->fest.origin1 = tmv_zero();
@@ -1930,9 +1905,7 @@ int clock_poll(struct clock *c)
 					c->sde = 1;
 				}
 				port_dispatch(p, event, 0);
-				/* Clear any fault after a little while. */
 				if ((PS_FAULTY == port_state(p)) && (prior_state != PS_FAULTY)) {
-					clock_fault_timeout(p, 1);
 					break;
 				}
 			}
@@ -1943,7 +1916,8 @@ int clock_poll(struct clock *c)
 		 * but only if the link is up.
 		 */
 		if (cur[N_POLLFD].revents & (POLLIN|POLLPRI)) {
-			clock_fault_timeout(p, 0);
+			pr_debug("clearing fault on %s", port_log_name(p));
+			port_set_fault_timer_lin(p, 0);
 			if (port_link_status_get(p)) {
 				port_dispatch(p, EV_FAULT_CLEARED, 0);
 			}

@@ -3940,6 +3940,25 @@ enum delay_mechanism port_delay_mechanism(struct port *port)
 	return port->delayMechanism;
 }
 
+static void port_set_fault_tmo(struct port *p)
+{
+	struct fault_interval i;
+
+	fault_interval(p, last_fault_type(p), &i);
+
+	if (i.type == FTMO_LINEAR_SECONDS) {
+		pr_debug("waiting %d seconds to clear fault on %s",
+			 i.val, p->log_name);
+		port_set_fault_timer_lin(p, i.val);
+	} else if (i.type == FTMO_LOG2_SECONDS) {
+		pr_debug("waiting 2^{%d} seconds to clear fault on %s",
+			 i.val, p->log_name);
+		port_set_fault_timer_log(p, 1, i.val);
+	} else {
+		pr_err("Unsupported fault interval type %d", i.type);
+	}
+}
+
 int port_state_update(struct port *p, enum fsm_event event, int mdiff)
 {
 	enum port_state next = p->state_machine(p->state, event, mdiff);
@@ -3983,6 +4002,13 @@ int port_state_update(struct port *p, enum fsm_event event, int mdiff)
 	if (next != p->state) {
 		port_show_transition(p, next, event);
 		p->state = next;
+		/*
+		 * Clear any fault after a little while. This is armed here,
+		 * as a port may be faulted while another port is handled.
+		 */
+		if (PS_FAULTY == next) {
+			port_set_fault_tmo(p);
+		}
 		port_notify_event(p, NOTIFY_PORT_STATE);
 		p->unicast_state_dirty = true;
 		return 1;
