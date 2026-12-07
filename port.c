@@ -19,6 +19,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <malloc.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -3108,8 +3109,48 @@ void port_link_status(void *ctx, int linkup, int ts_index)
 		clock_set_sde(p->clock, 1);
 }
 
+/*
+ * A receipt timeout is acted upon only if its timer still reads as
+ * expired, not re-armed by a message handled earlier in the same poll
+ * pass, and no message waits on the port. A message may wait because
+ * ptp4l was blocked for longer than the timeout, as when a transmit time
+ * stamp is slow: give it another interval to be processed.
+ */
+static int port_rx_tmo_deferred(struct port *p, int fd_index)
+{
+	struct pollfd pfd[3] = {
+		{ .fd = p->fda.fd[fd_index], .events = POLLIN },
+		{ .fd = p->fda.fd[FD_EVENT], .events = POLLIN },
+		{ .fd = p->fda.fd[FD_GENERAL], .events = POLLIN },
+	};
+
+	if (fd_index != FD_ANNOUNCE_TIMER && fd_index != FD_SYNC_RX_TIMER) {
+		return 0;
+	}
+	if (poll(pfd, 3, 0) < 0) {
+		return 0;
+	}
+	if (!(pfd[0].revents & POLLIN)) {
+		return 1;
+	}
+	if (!((pfd[1].revents | pfd[2].revents) & POLLIN)) {
+		return 0;
+	}
+	pr_debug("%s: %s timeout deferred, messages queued", p->log_name,
+		 fd_index == FD_SYNC_RX_TIMER ? "rx sync" : "announce");
+	if (fd_index == FD_SYNC_RX_TIMER) {
+		port_set_sync_rx_tmo(p);
+	} else {
+		port_set_announce_tmo(p);
+	}
+	return 1;
+}
+
 enum fsm_event port_event(struct port *p, int fd_index)
 {
+	if (port_rx_tmo_deferred(p, fd_index)) {
+		return EV_NONE;
+	}
 	return p->event(p, fd_index);
 }
 
