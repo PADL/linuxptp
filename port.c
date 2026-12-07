@@ -2212,7 +2212,12 @@ int port_initialize(struct port *p)
 	return 0;
 
 no_tmo:
+	if (p->cmlds.pmc) {
+		pmc_destroy(p->cmlds.pmc);
+		p->cmlds.pmc = NULL;
+	}
 	transport_close(p->trp, &p->fda);
+	port_clear_fda(p, FD_RTNL);
 no_tropen:
 no_timers:
 	for (i = 0; i < N_TIMER_FDS; i++) {
