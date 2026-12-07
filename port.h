@@ -137,13 +137,6 @@ int port_number(struct port *p);
 const char *port_log_name(struct port *p);
 
 /**
- * Obtain the link status of a port.
- * @param p        A port instance.
- * @return         One (1) if the link is up, zero otherwise.
- */
-int port_link_status_get(struct port *p);
-
-/**
  * Manage a port according to a given message.
  * @param p        A pointer previously obtained via port_open().
  * @param ingress  The port on which 'msg' was received.
@@ -306,52 +299,11 @@ int set_tmo_random(int fd, double min, double span, int log_seconds);
 int set_tmo_lin(int fd, int seconds);
 
 /**
- * Sets port's fault file descriptor timer.
- * Passing both 'scale' and 'log_seconds' as zero disables the timer.
- *
- * @param fd		A port instance.
- * @param scale		The multiplicative factor for the timer.
- * @param log_seconds	The exponential factor for the timer.
- * @return		Zero on success, non-zero otherwise.
- */
-int port_set_fault_timer_log(struct port *port,
-			     unsigned int scale, int log_seconds);
-
-/**
- * Sets port's fault file descriptor timer.
- * Passing 'seconds' as zero disables the timer.
- *
- * @param fd		A port instance.
- * @param seconds	The timeout value for the timer.
- * @return		Zero on success, non-zero otherwise.
- */
-int port_set_fault_timer_lin(struct port *port, int seconds);
-
-/**
  * Handles the expiration of the port's fault timer.
  *
  * @param port  A port instance.
  */
 void port_fault_timeout(struct port *port);
-
-/**
- * Returns a port's last fault type.
- *
- * @param port  A port instance.
- * @return      One of the @ref fault_type values.
- */
-enum fault_type last_fault_type(struct port *port);
-
-/**
- * Fills passed in struct fault_interval with the value associated to a
- * port and fault type.
- *
- * @param port        A port instance.
- * @param ft          Fault type.
- * @param i           Pointer to the struct which will be filled in.
- */
-void fault_interval(struct port *port, enum fault_type ft,
-		    struct fault_interval *i);
 
 /**
  * Obtain the BMCA type of the port.
