@@ -306,7 +306,7 @@ static int port_set_fault_timer_lin(struct port *port, int seconds)
 	return set_tmo_lin(port->fault_fd, seconds);
 }
 
-static int port_set_fault_tmo(struct port *p)
+static int port_set_fault_tmo(struct port *p, int init_failed)
 {
 	struct fault_interval i;
 
@@ -315,6 +315,12 @@ static int port_set_fault_tmo(struct port *p)
 	}
 
 	fault_interval(p, last_fault_type(p), &i);
+
+	/* Avoid spinning in a loop if the initialization keeps failing. */
+	if (init_failed && clear_fault_asap(&i)) {
+		i.type = FTMO_LOG2_SECONDS;
+		i.val = 0;
+	}
 
 	if (i.type == FTMO_LINEAR_SECONDS) {
 		pr_debug("waiting %d seconds to clear fault on %s",
@@ -4036,7 +4042,7 @@ int port_state_update(struct port *p, enum fsm_event event, int mdiff)
 	 * failed. Otherwise nothing would retry the initialization.
 	 */
 	if (PS_FAULTY == next && (PS_FAULTY != p->state || init_failed)) {
-		port_set_fault_tmo(p);
+		port_set_fault_tmo(p, init_failed);
 	} else if (PS_FAULTY != next && PS_FAULTY == p->state) {
 		port_clr_fault_tmo(p);
 	}

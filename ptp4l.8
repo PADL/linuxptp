@@ -268,7 +268,8 @@ The default is 16 seconds.
 The time in seconds between the detection of a port's fault and the fault
 being reset. This value is expressed as a power of two. Setting this
 value to \-128 or to the special key word "ASAP" will let the fault be
-reset immediately.
+reset immediately, and if the port fails to initialize, reset repeatedly at
+a one-second interval.
 The default is 4 (16 seconds).
 
 .TP
