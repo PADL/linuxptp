@@ -328,6 +328,13 @@ int port_set_fault_timer_log(struct port *port,
 int port_set_fault_timer_lin(struct port *port, int seconds);
 
 /**
+ * Handles the expiration of the port's fault timer.
+ *
+ * @param port  A port instance.
+ */
+void port_fault_timeout(struct port *port);
+
+/**
  * Returns a port's last fault type.
  *
  * @param port  A port instance.

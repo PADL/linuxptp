@@ -306,6 +306,52 @@ int port_set_fault_timer_lin(struct port *port, int seconds)
 	return set_tmo_lin(port->fault_fd, seconds);
 }
 
+static int port_set_fault_tmo(struct port *p)
+{
+	struct fault_interval i;
+
+	if (p->fault_fd < 0) {
+		return 0;
+	}
+
+	fault_interval(p, last_fault_type(p), &i);
+
+	if (i.type == FTMO_LINEAR_SECONDS) {
+		pr_debug("waiting %d seconds to clear fault on %s",
+			 i.val, p->log_name);
+		return port_set_fault_timer_lin(p, i.val);
+	} else if (i.type == FTMO_LOG2_SECONDS) {
+		pr_debug("waiting 2^{%d} seconds to clear fault on %s",
+			 i.val, p->log_name);
+		return port_set_fault_timer_log(p, 1, i.val);
+	}
+
+	pr_err("Unsupported fault interval type %d", i.type);
+	return -1;
+}
+
+static int port_clr_fault_tmo(struct port *p)
+{
+	if (p->fault_fd < 0) {
+		return 0;
+	}
+	return port_set_fault_timer_lin(p, 0);
+}
+
+void port_fault_timeout(struct port *p)
+{
+	port_clr_fault_tmo(p);
+
+	/* Clear the fault only if the link is up. */
+	if (!port_link_status_get(p)) {
+		pr_debug("waiting for link to be up on %s", p->log_name);
+		return;
+	}
+
+	pr_debug("clearing fault on %s", p->log_name);
+	port_dispatch(p, EV_FAULT_CLEARED, 0);
+}
+
 void fc_clear(struct foreign_clock *fc)
 {
 	struct ptp_message *m;
@@ -3943,6 +3989,7 @@ enum delay_mechanism port_delay_mechanism(struct port *port)
 int port_state_update(struct port *p, enum fsm_event event, int mdiff)
 {
 	enum port_state next = p->state_machine(p->state, event, mdiff);
+	int init_failed = 0;
 
 	if (PS_FAULTY == next) {
 		struct fault_interval i;
@@ -3971,10 +4018,22 @@ int port_state_update(struct port *p, enum fsm_event event, int mdiff)
 		}
 		if (port_initialize(p)) {
 			event = EV_FAULT_DETECTED;
+			init_failed = 1;
 		} else {
 			event = EV_INIT_COMPLETE;
 		}
 		next = p->state_machine(next, event, 0);
+	}
+
+	/*
+	 * Clear the fault after a while, both when the port becomes
+	 * faulty and when it stays faulty because the initialization
+	 * failed. Otherwise nothing would retry the initialization.
+	 */
+	if (PS_FAULTY == next && (PS_FAULTY != p->state || init_failed)) {
+		port_set_fault_tmo(p);
+	} else if (PS_FAULTY != next && PS_FAULTY == p->state) {
+		port_clr_fault_tmo(p);
 	}
 
 	if (mdiff) {
