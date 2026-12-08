@@ -105,6 +105,7 @@ struct clock {
 	struct ClockIdentity ptl[PATH_TRACE_MAX];
 	struct foreign_clock *best;
 	struct ClockIdentity best_id;
+	bool best_local;
 	LIST_HEAD(ports_head, port) ports;
 	struct port *uds_rw_port;
 	struct port *uds_ro_port;
@@ -2321,6 +2322,9 @@ static void handle_state_decision_event(struct clock *c)
 
 	c->best = best;
 	c->best_id = best_id;
+	/* best_id names the best foreign master even when it loses to us. */
+	c->best_local = !best ||
+		c->dscmp(clock_default_ds(c), &best->dataset) > 0;
 
 	LIST_FOREACH(piter, &c->ports, list) {
 		enum port_state ps;
@@ -2400,8 +2404,6 @@ enum servo_state clock_servo_state(struct clock *c)
 
 bool clock_best_local(struct clock *c)
 {
-	if (cid_eq(&c->best_id, &c->dds.clockIdentity))
-		return true;
-
-	return false;
+	/* Cached: c->best may dangle after port_disable() frees it. */
+	return c->best_local;
 }
