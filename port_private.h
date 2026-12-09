@@ -99,6 +99,9 @@ struct port {
 	unsigned int pdr_missing;
 	unsigned int multiple_seq_pdr_count;
 	unsigned int multiple_pdr_detected;
+	unsigned int multiple_pdr_limit;
+	int multiple_pdr_tolerated;
+	int pdr_stranger;
 	enum port_state (*state_machine)(enum port_state state,
 					 enum fsm_event event, int mdiff);
 	int bmca;
