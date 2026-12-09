@@ -718,6 +718,9 @@ The default is 248.
 .B clock_class_threshold
 The maximum clock class value from master, acceptable to subordinate
 clock beyond which it moves out of lock state.
+The value must be between 6 and 255.
+A value of 255 accepts every clock class, as IEEE 802.1AS-2020 requires
+(Clause 10.3.11.2.1 does not qualify Announce messages by clock class).
 The default value is 248.
 
 .TP
