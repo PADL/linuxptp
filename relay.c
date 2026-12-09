@@ -363,45 +363,32 @@ static void path_trace_report(struct port *p, struct ptp_message *dup,
 
 static int path_trace_insert(struct port *p, struct ptp_message *m)
 {
-	struct path_trace_tlv *ptt;
-	uint16_t length;
-	uint8_t *ptr;
+	uint16_t msg_len = ntohs(m->header.messageLength), len;
+	struct ClockIdentity cid = clock_identity(p->clock);
+	uint8_t *end, *tlv_end;
+	struct TLV *tlv;
 
-	ptr = m->announce.suffix;
-	if (!ptr) {
-		pr_err("TLV on %s not allowed", msg_type_string(msg_type(m)));
+	if (path_trace_find(m, &tlv)) {
 		return -1;
 	}
-
-	/* Check that the message buffer has enough room for the new TLV. */
-	if ((unsigned long)(ptr + sizeof(struct ClockIdentity)) >
-	    (unsigned long)(&m->tail_room)) {
-		pr_debug("cannot fit TLV of length into message");
-		return -1;
+	if (!tlv) {
+		/* No path trace TLV: the pathTrace is empty, send none. */
+		return 0;
 	}
+	len = ntohs(tlv->length);
+	end = (uint8_t *) &m->header + msg_len;
+	tlv_end = (uint8_t *) tlv + sizeof(*tlv) + len;
 
-	ptt = (struct path_trace_tlv *) ptr;
-	if (ntohs(m->header.messageLength) +
-	    sizeof(struct ClockIdentity) > 1500) {
-		uint16_t ptt_len = ntohs(ptt->length);
-
-		length = ntohs(m->header.messageLength);
-		length -= ptt_len;
-		length -= 4;
-		m->header.messageLength = htons(length);
-
-		return -1;
+	if (msg_len + sizeof(cid) > sizeof(struct message_data)) {
+		/* Too long to extend: the path trace is not used. */
+		memmove(tlv, tlv_end, end - tlv_end);
+		m->header.messageLength = htons(msg_len - (tlv_end - (uint8_t *) tlv));
+		return 0;
 	}
-
-	length = ntohs(ptt->length);
-	length += sizeof(struct ClockIdentity);
-	ptt->length = htons(length);
-	ptt->cid[length / sizeof(struct ClockIdentity) - 1] =
-		clock_identity(p->clock);
-
-	length = ntohs(m->header.messageLength);
-	length += sizeof(struct ClockIdentity);
-	m->header.messageLength = htons(length);
+	memmove(tlv_end + sizeof(cid), tlv_end, end - tlv_end);
+	memcpy(tlv_end, &cid, sizeof(cid));
+	tlv->length = htons(len + sizeof(cid));
+	m->header.messageLength = htons(msg_len + sizeof(cid));
 
 	return 0;
 }
