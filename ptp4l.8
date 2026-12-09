@@ -422,6 +422,28 @@ Enable the mechanism used to trace the route of the Announce messages.
 The default is 0 (disabled).
 
 .TP
+.B pdelay_multiple_resp_limit
+The number of peer delay requests in a row, each answered by more than one
+peer delay response, at which the port raises the bad peer network fault and
+stays disabled for
+.B fault_badpeernet_interval
+seconds. Avnu Milan asks for three and five minutes.
+The default is 0, which raises the fault when the count exceeds
+.B allowedLostResponses.
+
+.TP
+.B pdelay_multiple_resp_tolerated
+With 1, the first peer delay response to a request is the one that counts.
+A further response is counted towards the bad peer network fault and
+otherwise ignored, also when it arrives after the follow up of the first, and
+the port stays asCapable until that fault or until too many responses are
+lost. A response from a port other than the known peer is held back: when the
+known peer answers the same request the exchange is a lost response, and when
+no other response comes the neighbor has changed.
+With 0, a response from another port resets asCapable at once.
+The default is 0.
+
+.TP
 .B phc_index
 Specifies the index of the PHC to be used for synchronization with hardware
 timestamping. This option is useful with virtual clocks running on top of a
