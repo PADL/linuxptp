@@ -506,6 +506,11 @@ static int mgt_post_recv(struct management_tlv *m, uint16_t data_len,
 		net2host64(pcn->ingressLatency);
 		net2host64(pcn->delayAsymmetry);
 		break;
+	case MID_PATH_TRACE_LIST:
+		/* An array of ClockIdentity octets: nothing to convert. */
+		if (data_len % sizeof(struct ClockIdentity))
+			goto bad_length;
+		break;
 	case MID_SAVE_IN_NON_VOLATILE_STORAGE:
 	case MID_RESET_NON_VOLATILE_STORAGE:
 	case MID_INITIALIZE:
