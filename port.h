@@ -130,6 +130,13 @@ struct PortIdentity port_identity(struct port *p);
 int port_number(struct port *p);
 
 /**
+ * Tell whether a port uses the path trace TLV (path_trace_enabled).
+ * @param p        A port instance.
+ * @return         Non-zero if 'p' uses the path trace TLV.
+ */
+int port_path_trace_enabled(struct port *p);
+
+/**
  * Obtain a port's name for logging purposes.
  * @param p        A port instance.
  * @return         Loggable name of 'p'.

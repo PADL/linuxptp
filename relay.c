@@ -309,6 +309,58 @@ void relay_dispatch(struct port *p, enum fsm_event event, int mdiff)
 	};
 }
 
+/*
+ * Find the PATH_TRACE TLV of an Announce still in network byte order.
+ * Returns -1 if the TLVs overrun the message, otherwise 0 with *found
+ * set to the TLV, or to NULL if there is none.
+ */
+static int path_trace_find(struct ptp_message *m, struct TLV **found)
+{
+	uint8_t *ptr = m->announce.suffix, *end;
+	struct TLV *tlv;
+
+	*found = NULL;
+	end = (uint8_t *) &m->header + ntohs(m->header.messageLength);
+	while (ptr + sizeof(*tlv) <= end) {
+		tlv = (struct TLV *) ptr;
+		ptr += sizeof(*tlv) + ntohs(tlv->length);
+		if (ptr > end) {
+			return -1;
+		}
+		if (ntohs(tlv->type) == TLV_PATH_TRACE) {
+			*found = tlv;
+			return 0;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Report the path trace forwarded from the parent as the relay's own: with
+ * this port's path trace off, that is the parent's list, without the relay.
+ */
+static void path_trace_report(struct port *p, struct ptp_message *dup,
+			      struct ptp_message *fwd)
+{
+	struct path_trace_tlv *ptt;
+	struct TLV *tlv;
+
+	if (p->state != PS_UNCALIBRATED && p->state != PS_SLAVE) {
+		return;
+	}
+	if (!p->best ||
+	    !pid_eq(&dup->header.sourcePortIdentity, &p->best->dataset.sender)) {
+		return;
+	}
+	if (path_trace_find(fwd, &tlv) || !tlv) {
+		clock_path_trace_set(p->clock, NULL, 0);
+		return;
+	}
+	ptt = (struct path_trace_tlv *) tlv;
+	clock_path_trace_set(p->clock, ptt->cid,
+			     ntohs(ptt->length) / sizeof(struct ClockIdentity));
+}
+
 static int path_trace_insert(struct port *p, struct ptp_message *m)
 {
 	struct path_trace_tlv *ptt;
@@ -527,6 +579,9 @@ enum fsm_event relay_event(struct port *p, int fd_index)
 		}
 		if (dup && process_announce(p, dup)) {
 			event = EV_STATE_DECISION_EVENT;
+		}
+		if (dup) {
+			path_trace_report(p, dup, msg);
 		}
 		break;
 	case SIGNALING:

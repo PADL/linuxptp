@@ -81,8 +81,6 @@ struct parentDS {
 
 struct parent_ds {
 	struct parentDS pds;
-	struct ClockIdentity *ptl;
-	unsigned int path_length;
 };
 
 #define CURRENT_UTC_OFFSET  37 /* 1 Jan 2017 */
