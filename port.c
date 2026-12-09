@@ -668,29 +668,30 @@ static int incapable_ignore(struct port *p, struct ptp_message *m)
 	return 0;
 }
 
-static int path_trace_append(struct port *p, struct ptp_message *m,
-			     struct parent_ds *dad)
+static int path_trace_append(struct port *p, struct ptp_message *m)
 {
-	int length = 1 + dad->path_length, ptt_len, tlv_len;
+	const struct ClockIdentity *cid;
 	struct path_trace_tlv *ptt;
 	struct tlv_extra *extra;
+	unsigned int length;
+	int ptt_len;
 
-	if (length > PATH_TRACE_MAX) {
-		return -1;
+	cid = clock_path_trace(p->clock, &length);
+	if (!length) {
+		/* An empty pathTrace sends no TLV (802.1AS txAnnounce() f). */
+		return 0;
 	}
+	ptt_len = length * sizeof(*cid);
 
-	ptt_len = length * sizeof(struct ClockIdentity);
-	tlv_len = ptt_len + sizeof(ptt->type) + sizeof(ptt->length);
-
-	extra = msg_tlv_append(m, tlv_len);
+	extra = msg_tlv_append(m, ptt_len + sizeof(ptt->type) +
+			       sizeof(ptt->length));
 	if (!extra) {
 		return -1;
 	}
 	ptt = (struct path_trace_tlv *) extra->tlv;
 	ptt->type = TLV_PATH_TRACE;
 	ptt->length = ptt_len;
-	memcpy(ptt->cid, dad->ptl, ptt->length);
-	ptt->cid[length - 1] = clock_identity(p->clock);
+	memcpy(ptt->cid, cid, ptt_len);
 
 	return 0;
 }
@@ -708,11 +709,9 @@ static int path_trace_ignore(struct port *p, struct ptp_message *m)
 	if (msg_type(m) != ANNOUNCE) {
 		return 0;
 	}
-	TAILQ_FOREACH(extra, &m->tlv_list, list) {
+	for (extra = msg_tlv_find(m, NULL, TLV_PATH_TRACE); extra;
+	     extra = msg_tlv_find(m, extra, TLV_PATH_TRACE)) {
 		ptt = (struct path_trace_tlv *) extra->tlv;
-		if (ptt->type != TLV_PATH_TRACE) {
-			continue;
-		}
 		cnt = path_length(ptt);
 		cid = clock_identity(p->clock);
 		for (i = 0; i < cnt; i++) {
@@ -1889,7 +1888,7 @@ int port_tx_announce(struct port *p, struct address *dst, uint16_t sequence_id)
 	msg->announce.stepsRemoved            = clock_steps_removed(p->clock);
 	msg->announce.timeSource              = tp.timeSource;
 
-	if (p->path_trace_enabled && path_trace_append(p, msg, dad)) {
+	if (p->path_trace_enabled && path_trace_append(p, msg)) {
 		pr_err("%s: append path trace failed", p->log_name);
 	}
 	if (ieee_c37_238_append(p, msg)) {
@@ -2289,8 +2288,6 @@ static int update_current_master(struct port *p, struct ptp_message *m)
 {
 	struct foreign_clock *fc = p->best;
 	struct ptp_message *tmp;
-	struct parent_ds *dad;
-	struct path_trace_tlv *ptt;
 	struct timePropertiesDS tds;
 
 	if (!msg_source_equal(m, fc))
@@ -2302,11 +2299,9 @@ static int update_current_master(struct port *p, struct ptp_message *m)
 		tds.timeSource = m->announce.timeSource;
 		clock_update_time_properties(p->clock, tds);
 	}
-	if (p->path_trace_enabled) {
-		ptt = (struct path_trace_tlv *) m->announce.suffix;
-		dad = clock_parent_ds(p->clock);
-		memcpy(dad->ptl, ptt->cid, ptt->length);
-		dad->path_length = path_length(ptt);
+	if (p->state == PS_UNCALIBRATED || p->state == PS_SLAVE) {
+		clock_path_trace_update(p->clock,
+					p->path_trace_enabled ? m : NULL);
 	}
 	port_set_announce_tmo(p);
 	fc_prune(fc);
@@ -3566,6 +3561,11 @@ struct PortIdentity port_identity(struct port *p)
 int port_number(struct port *p)
 {
 	return portnum(p);
+}
+
+int port_path_trace_enabled(struct port *p)
+{
+	return p->path_trace_enabled;
 }
 
 const char *port_log_name(struct port *p)

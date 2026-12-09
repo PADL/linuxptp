@@ -176,6 +176,7 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 	struct timePropertiesDS *tp;
 	struct management_tlv *mgt;
 	struct time_status_np *tsn;
+	struct ClockIdentity *cid;
 	struct port_stats_np *pcp;
 	struct tlv_extra *extra;
 	struct port_ds_np *pnp;
@@ -185,7 +186,7 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 	uint64_t next_jump;
 	struct portDS *p;
 	struct TLV *tlv;
-	int action, i;
+	int action, i, n;
 	uint8_t *buf;
 
 	if (msg_type(msg) == SIGNALING) {
@@ -225,7 +226,9 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 		goto out;
 	}
 	mgt = (struct management_tlv *) msg->management.suffix;
-	if (mgt->length == 2 && mgt->id != MID_NULL_MANAGEMENT) {
+	/* An empty PATH_TRACE_LIST is a valid response. */
+	if (mgt->length == 2 && mgt->id != MID_NULL_MANAGEMENT &&
+	    !(action == RESPONSE && mgt->id == MID_PATH_TRACE_LIST)) {
 		fprintf(fp, "empty-tlv ");
 		goto out;
 	}
@@ -315,6 +318,15 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 			pds->grandmasterClockQuality.offsetScaledLogVariance,
 			pds->grandmasterPriority2,
 			cid2str(&pds->grandmasterIdentity));
+		break;
+	case MID_PATH_TRACE_LIST:
+		cid = (struct ClockIdentity *) mgt->data;
+		n = (mgt->length - sizeof(mgt->id)) / sizeof(*cid);
+		fprintf(fp, "PATH_TRACE_LIST ");
+		for (i = 0; i < n; i++) {
+			fprintf(fp, IFMT "pathSequence[%d] %s",
+				i, cid2str(&cid[i]));
+		}
 		break;
 	case MID_TIME_PROPERTIES_DATA_SET:
 		tp = (struct timePropertiesDS *) mgt->data;
