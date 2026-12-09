@@ -222,6 +222,40 @@ void clock_notify_event(struct clock *c, enum notification event);
 struct parent_ds *clock_parent_ds(struct clock *c);
 
 /**
+ * Obtain the clock's pathTrace (IEEE 802.1AS-2020 10.3.8.23), the list
+ * its Announce path trace TLV carries: the own identity is last, alone
+ * as grandmaster; empty, and no TLV sent, when the path trace is unused.
+ * On a relay it is the path trace the relay forwards from its parent,
+ * which lacks the relay's identity when the ingress port has
+ * path_trace_enabled 0, since that port forwards the TLV unchanged.
+ * @param c       The clock instance.
+ * @param length  Returns the number of identities, at most PATH_TRACE_MAX.
+ * @return        The identities, valid until the clock next changes them.
+ */
+const struct ClockIdentity *clock_path_trace(struct clock *c,
+					     unsigned int *length);
+
+/**
+ * Set the clock's pathTrace to a given list, as a relay does with the
+ * path trace it forwards from its parent.
+ * @param c    The clock instance.
+ * @param cid  The identities, grandmaster first.
+ * @param n    The number of identities; more than PATH_TRACE_MAX gives empty.
+ */
+void clock_path_trace_set(struct clock *c, const struct ClockIdentity *cid,
+			  unsigned int n);
+
+/**
+ * Set the clock's pathTrace from the parent's Announce, unless the clock
+ * is a relay, which uses clock_path_trace_set(): the pathSequence
+ * of its path trace TLV with the own identity appended, or empty when 'm'
+ * is NULL, has no path trace TLV, or the list would exceed PATH_TRACE_MAX.
+ * @param c  The clock instance.
+ * @param m  The parent's Announce message in host byte order, or NULL.
+ */
+void clock_path_trace_update(struct clock *c, struct ptp_message *m);
+
+/**
  * Obtain the parent port identity from a clock's parent data set.
  * @param c  The clock instance.
  * @return   The parent port identity.

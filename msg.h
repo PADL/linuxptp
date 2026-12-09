@@ -322,6 +322,16 @@ void msg_tlv_attach(struct ptp_message *msg, struct tlv_extra *extra);
  */
 int msg_tlv_copy(struct ptp_message *msg, struct ptp_message *dup);
 
+/**
+ * Find the next TLV of a given type in a received message.
+ * @param msg   A message that has gone through @ref msg_post_recv().
+ * @param prev  The TLV to continue after, or NULL to start at the first.
+ * @param type  The TLV type, in host byte order.
+ * @return      The next TLV of that type, or NULL if there is none.
+ */
+struct tlv_extra *msg_tlv_find(struct ptp_message *msg,
+				struct tlv_extra *prev, int type);
+
 /*
  * Return the number of TLVs attached to a message.
  * @param msg  A message obtained using @ref msg_allocate().

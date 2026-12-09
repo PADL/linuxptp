@@ -103,6 +103,7 @@ struct clock {
 	struct parent_ds dad;
 	struct timePropertiesDS tds;
 	struct ClockIdentity ptl[PATH_TRACE_MAX];
+	unsigned int path_length;
 	struct foreign_clock *best;
 	struct ClockIdentity best_id;
 	bool best_local;
@@ -387,6 +388,85 @@ static void clock_freq_est_reset(struct clock *c)
 	c->fest.count = 0;
 }
 
+static void clock_path_trace_own(struct clock *c)
+{
+	c->ptl[0] = c->dds.clockIdentity;
+	c->path_length = 1;
+}
+
+void clock_path_trace_set(struct clock *c, const struct ClockIdentity *cid,
+			  unsigned int n)
+{
+	c->path_length = n <= PATH_TRACE_MAX ? n : 0;
+	if (c->path_length) {
+		memcpy(c->ptl, cid, c->path_length * sizeof(c->ptl[0]));
+	}
+}
+
+void clock_path_trace_update(struct clock *c, struct ptp_message *m)
+{
+	struct tlv_extra *extra = m ? msg_tlv_find(m, NULL, TLV_PATH_TRACE) : NULL;
+	struct path_trace_tlv *ptt;
+	unsigned int n;
+
+	if (c->type == CLOCK_TYPE_RELAY) {
+		/* A relay reports the path it forwards: see relay.c. */
+		return;
+	}
+	c->path_length = 0;
+	if (!extra) {
+		return;
+	}
+	ptt = (struct path_trace_tlv *) extra->tlv;
+	n = path_length(ptt);
+	if (n + 1 > PATH_TRACE_MAX) {
+		/* Too long to send on: the path trace is not used. */
+		return;
+	}
+	memcpy(c->ptl, ptt->cid, n * sizeof(c->ptl[0]));
+	c->ptl[n] = c->dds.clockIdentity;
+	c->path_length = n + 1;
+}
+
+/*
+ * Set a relay's pathTrace to the path trace it forwards for its parent's
+ * Announce 'm', as path_trace_insert() in relay.c builds it.
+ */
+static void clock_path_trace_forwarded(struct clock *c, struct ptp_message *m,
+				       int enabled)
+{
+	struct tlv_extra *extra = msg_tlv_find(m, NULL, TLV_PATH_TRACE);
+	struct path_trace_tlv *ptt;
+	unsigned int n;
+
+	c->path_length = 0;
+	if (!extra) {
+		return;
+	}
+	ptt = (struct path_trace_tlv *) extra->tlv;
+	n = path_length(ptt);
+	if (!enabled) {
+		/* Forwarded unchanged, without the relay's identity. */
+		clock_path_trace_set(c, ptt->cid, n);
+		return;
+	}
+	if (m->header.messageLength + sizeof(struct ClockIdentity) >
+	    sizeof(struct message_data)) {
+		/* Too long to extend: the relay drops the TLV. */
+		return;
+	}
+	memcpy(c->ptl, ptt->cid, n * sizeof(c->ptl[0]));
+	c->ptl[n] = c->dds.clockIdentity;
+	c->path_length = n + 1;
+}
+
+const struct ClockIdentity *clock_path_trace(struct clock *c,
+					     unsigned int *length)
+{
+	*length = c->path_length;
+	return c->ptl;
+}
+
 static void clock_management_send_error(struct port *p,
 					struct ptp_message *msg, int error_id)
 {
@@ -408,10 +488,12 @@ static int clock_management_fill_response(struct clock *c, struct port *p,
 	struct grandmaster_settings_np *gsn;
 	struct management_tlv_datum *mtd;
 	struct subscribe_events_np *sen;
+	const struct ClockIdentity *cid;
 	struct management_tlv *tlv;
 	struct time_status_np *tsn;
 	struct tlv_extra *extra;
 	struct PTPText *text;
+	unsigned int length;
 	uint16_t duration;
 	int datalen = 0;
 	uint8_t key;
@@ -484,6 +566,11 @@ static int clock_management_fill_response(struct clock *c, struct port *p,
 		mtd = (struct management_tlv_datum *) tlv->data;
 		mtd->val = c->tds.flags & PTP_TIMESCALE;
 		datalen = sizeof(*mtd);
+		break;
+	case MID_PATH_TRACE_LIST:
+		cid = clock_path_trace(c, &length);
+		datalen = length * sizeof(*cid);
+		memcpy(tlv->data, cid, datalen);
 		break;
 	case MID_ALTERNATE_TIME_OFFSET_ENABLE:
 		key = clock_alttime_offset_get_key(req);
@@ -839,7 +926,7 @@ static void clock_update_grandmaster(struct clock *c)
 
 	memset(&nul_identity, 0, sizeof(nul_identity));
 	memset(&c->cur, 0, sizeof(c->cur));
-	memset(c->ptl, 0, sizeof(c->ptl));
+	clock_path_trace_own(c);
 
 	if (!cid_eq(&nul_identity, &c->ext_gm_identity))
 		gm_identity = c->ext_gm_identity;
@@ -854,7 +941,6 @@ static void clock_update_grandmaster(struct clock *c)
 	pds->grandmasterClockQuality            = c->dds.clockQuality;
 	pds->grandmasterPriority1               = c->dds.priority1;
 	pds->grandmasterPriority2               = c->dds.priority2;
-	c->dad.path_length                      = 0;
 	c->tds.currentUtcOffset                 = c->utc_offset;
 	c->tds.flags                            = c->time_flags;
 	c->tds.timeSource                       = c->time_source;
@@ -868,6 +954,7 @@ static void clock_update_slave(struct clock *c)
 	struct parentDS *pds = &c->dad.pds, old_pds = *pds;
 	struct timePropertiesDS tds;
 	struct ptp_message *msg;
+	int enabled;
 
 	if (!c->best)
 		return;
@@ -889,6 +976,12 @@ static void clock_update_slave(struct clock *c)
 		pr_warning("running in a temporal vortex");
 	}
 	clock_update_time_properties(c, tds);
+	enabled = port_path_trace_enabled(c->best->port);
+	if (c->type == CLOCK_TYPE_RELAY) {
+		clock_path_trace_forwarded(c, msg, enabled);
+	} else {
+		clock_path_trace_update(c, enabled ? msg : NULL);
+	}
 
 	if (clock_compare_pds(&old_pds, pds))
 		clock_notify_event(c, NOTIFY_PARENT_DATA_SET);
@@ -1416,7 +1509,6 @@ struct clock *clock_create(enum clock_type type, struct config *config,
 	c->dad.pds.parentStats                           = 0;
 	c->dad.pds.observedParentOffsetScaledLogVariance = 0xffff;
 	c->dad.pds.observedParentClockPhaseChangeRate    = 0x7fffffff;
-	c->dad.ptl = c->ptl;
 
 	for (i = 0; i < MAX_TIME_ZONES; i++) {
 		c->tz[i].display_name.max_symbols = MAX_TZ_DISPLAY_NAME;
@@ -2280,8 +2372,8 @@ static void handle_state_decision_event(struct clock *c)
 {
 	struct foreign_clock *best = NULL, *fc;
 	struct ClockIdentity best_id;
+	int fresh_best = 0, slave = 0;
 	struct port *piter;
-	int fresh_best = 0;
 
 	LIST_FOREACH(piter, &c->ports, list) {
 		fc = port_compute_best(piter);
@@ -2348,6 +2440,8 @@ static void handle_state_decision_event(struct clock *c)
 			break;
 		case PS_SLAVE:
 			clock_update_slave(c);
+			/* A designated slave port may have no master. */
+			slave |= c->best != NULL;
 			event = EV_RS_SLAVE;
 			break;
 		default:
@@ -2355,6 +2449,10 @@ static void handle_state_decision_event(struct clock *c)
 			break;
 		}
 		port_dispatch(piter, event, fresh_best);
+	}
+	if (!slave) {
+		/* No parent: the pathTrace is the own identity alone. */
+		clock_path_trace_own(c);
 	}
 
 	LIST_FOREACH(piter, &c->ports, list) {
