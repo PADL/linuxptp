@@ -504,6 +504,20 @@ void msg_tlv_attach(struct ptp_message *msg, struct tlv_extra *extra)
 	TAILQ_INSERT_TAIL(&msg->tlv_list, extra, list);
 }
 
+struct tlv_extra *msg_tlv_find(struct ptp_message *msg,
+				struct tlv_extra *prev, int type)
+{
+	struct tlv_extra *extra;
+
+	extra = prev ? TAILQ_NEXT(prev, list) : TAILQ_FIRST(&msg->tlv_list);
+	for (; extra; extra = TAILQ_NEXT(extra, list)) {
+		if (extra->tlv->type == type) {
+			return extra;
+		}
+	}
+	return NULL;
+}
+
 int msg_tlv_count(struct ptp_message *msg)
 {
 	int count = 0;
