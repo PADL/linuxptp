@@ -762,6 +762,20 @@ static int peer_prepare_and_send(struct port *p, struct ptp_message *msg,
 	return 0;
 }
 
+/*
+ * Tells whether the count of successive peer delay requests that were
+ * answered more than once has reached the bad peer network fault: the
+ * pdelay_multiple_resp_limit when one is configured, and otherwise one
+ * more than allowedLostResponses.
+ */
+static int port_multiple_pdr_limit(struct port *p)
+{
+	if (p->multiple_pdr_limit) {
+		return p->multiple_seq_pdr_count >= p->multiple_pdr_limit;
+	}
+	return p->multiple_seq_pdr_count > p->allowedLostResponses;
+}
+
 int port_capable(struct port *p)
 {
 	if (!port_is_ieee8021as(p)) {
@@ -799,7 +813,7 @@ int port_capable(struct port *p)
 		goto not_capable;
 	}
 
-	if (p->multiple_seq_pdr_count > p->allowedLostResponses) {
+	if (port_multiple_pdr_limit(p)) {
 		if (p->asCapable)
 			pr_debug("%s: received %d multiple sequential peer delay resp, "
 				"resetting asCapable", p->log_name, p->multiple_seq_pdr_count);
@@ -1715,6 +1729,16 @@ static int port_pdelay_request(struct port *p)
 	struct ptp_message *msg;
 	int err;
 
+	/*
+	 * A response from a port other than the known peer was held back.
+	 * If it was the only response, the neighbor has changed.
+	 */
+	if (p->pdr_stranger && !p->multiple_pdr_detected) {
+		pr_err("%s: the peer port id has changed", p->log_name);
+		p->peer_portid_valid = 0;
+	}
+	p->pdr_stranger = 0;
+
 	/* If multiple pdelay resp were not detected the counter can be reset */
 	if (!p->multiple_pdr_detected) {
 		p->multiple_seq_pdr_count = 0;
@@ -2043,6 +2067,8 @@ static void flush_peer_delay(struct port *p)
 		msg_put(p->peer_delay_fup);
 		p->peer_delay_fup = NULL;
 	}
+	/* A response that was held back is gone with the rest. */
+	p->pdr_stranger = 0;
 }
 
 static void port_clear_fda(struct port *p, int count)
@@ -2130,6 +2156,7 @@ int port_initialize(struct port *p)
 
 	p->multiple_seq_pdr_count  = 0;
 	p->multiple_pdr_detected   = 0;
+	p->pdr_stranger            = 0;
 	p->last_fault_type         = FT_UNSPECIFIED;
 	p->logMinDelayReqInterval  = config_get_int(cfg, p->name, "logMinDelayReqInterval");
 	p->peerMeanPathDelay       = 0;
@@ -2705,6 +2732,10 @@ static void port_peer_delay(struct port *p)
 	if (!rsp)
 		return;
 
+	/* A response from an unexpected port is checked at the next request. */
+	if (p->pdr_stranger)
+		return;
+
 	if (!pid_eq(&rsp->pdelay_resp.requestingPortIdentity, &p->portIdentity))
 		return;
 
@@ -2794,16 +2825,38 @@ int process_pdelay_resp(struct port *p, struct ptp_message *m)
                         p->multiple_pdr_detected = 1;
                         p->multiple_seq_pdr_count++;
                 }
-                if (p->multiple_seq_pdr_count > p->allowedLostResponses) {
+                if (port_multiple_pdr_limit(p)) {
                         p->last_fault_type = FT_BAD_PEER_NETWORK;
                         return -1;
                 }
+		if (p->multiple_pdr_tolerated) {
+			/*
+			 * The first response is the one that counts. Any
+			 * further one, also one that comes after the
+			 * exchange is complete, is only counted above.
+			 */
+			return 0;
+		}
         }
 
 	if (!p->peer_delay_req) {
 		return 0;
 	}
 	if (p->peer_portid_valid) {
+		if (p->multiple_pdr_tolerated &&
+		    !pid_eq(&p->peer_portid, &m->header.sourcePortIdentity)) {
+			/*
+			 * Either the neighbor has changed or a second port
+			 * answers on this link, and one response cannot
+			 * tell which. Hold it back, measure nothing, and
+			 * let the next request decide: the exchange is a
+			 * lost response when the known peer answers too.
+			 */
+			p->pdr_stranger = 1;
+			msg_get(m);
+			p->peer_delay_resp = m;
+			return 0;
+		}
 		if (!pid_eq(&p->peer_portid, &m->header.sourcePortIdentity)) {
 			pr_err("%s: received pdelay_resp msg with "
 				"unexpected peer port id %s",
@@ -3885,6 +3938,10 @@ struct port *port_open(const char *phc_device,
 		config_get_int(cfg, p->name, "power_profile.2017.totalTimeInaccuracy");
 	p->slave_event_monitor = clock_slave_monitor(clock);
 	p->allowedLostResponses = config_get_int(cfg, p->name, "allowedLostResponses");
+	p->multiple_pdr_limit =
+		config_get_int(cfg, p->name, "pdelay_multiple_resp_limit");
+	p->multiple_pdr_tolerated =
+		config_get_int(cfg, p->name, "pdelay_multiple_resp_tolerated");
 	p->spp = config_get_int(cfg, p->name, "spp");
 	p->active_key_id = config_get_uint(cfg, p->name, "active_key_id");
 
