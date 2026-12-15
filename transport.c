@@ -93,6 +93,19 @@ int transport_protocol_addr(struct transport *t, uint8_t *addr)
 	return 0;
 }
 
+void transport_set_get(struct transport *t,
+		       struct ptp_message *(*get)(void *ctx, int id),
+		       void *ctx)
+{
+	t->get = get;
+	t->get_ctx = ctx;
+}
+
+struct ptp_message *transport_get(struct transport *t, int id)
+{
+	return t->get ? t->get(t->get_ctx, id) : NULL;
+}
+
 enum transport_type transport_type(struct transport *t)
 {
 	return t->type;

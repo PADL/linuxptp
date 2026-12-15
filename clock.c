@@ -607,6 +607,22 @@ static int clock_management_fill_response(struct clock *c, struct port *p,
 	return 1;
 }
 
+int clock_management_fill(struct clock *c, struct ptp_message *rsp, int id)
+{
+	/* Only those which do not depend on the request or its port. */
+	switch (id) {
+	case MID_DEFAULT_DATA_SET:
+	case MID_CURRENT_DATA_SET:
+	case MID_PARENT_DATA_SET:
+	case MID_TIME_PROPERTIES_DATA_SET:
+	case MID_TIME_STATUS_NP:
+	case MID_GRANDMASTER_SETTINGS_NP:
+		return clock_management_fill_response(c, NULL, NULL, rsp, id);
+	default:
+		return 0;
+	}
+}
+
 static int clock_management_get_response(struct clock *c, struct port *p,
 					 int id, struct ptp_message *req)
 {

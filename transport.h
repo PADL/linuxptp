@@ -119,6 +119,29 @@ int transport_txts(struct fdarray *fda,
 enum transport_type transport_type(struct transport *t);
 
 /**
+ * Installs the function with which a transport obtains the state of the
+ * clock or port that owns it, for transports which translate to another
+ * protocol and need that state. The transport stays independent of the
+ * clock and port, and asks for the state by management ID.
+ * @param t    The transport.
+ * @param get  Returns the GET response for a management ID, or NULL.
+ * @param ctx  Passed to get.
+ */
+void transport_set_get(struct transport *t,
+		       struct ptp_message *(*get)(void *ctx, int id),
+		       void *ctx);
+
+/**
+ * Obtains the state of the clock or port that owns the transport.
+ * @param t    The transport.
+ * @param id   The management ID, such as MID_DEFAULT_DATA_SET.
+ * @return     The GET response carrying a single management TLV, in
+ *             network byte order, which the caller must release with
+ *             msg_put(), or NULL if it is not available.
+ */
+struct ptp_message *transport_get(struct transport *t, int id);
+
+/**
  * Returns the PTP networkProtocol for the transport.
  */
 uint16_t transport_network_protocol(struct transport *t);

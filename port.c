@@ -3594,6 +3594,31 @@ err:
 	msg_put(msg);
 }
 
+/*
+ * Gives the transport the state of this port, or of the clock, as a
+ * management GET would.
+ */
+static struct ptp_message *port_transport_get(void *ctx, int id)
+{
+	struct port *p = ctx;
+	struct ptp_message *msg;
+
+	msg = port_management_notify(port_identity(p), p);
+	if (!msg) {
+		return NULL;
+	}
+	if (!port_management_fill_response(p, msg, id) &&
+	    !clock_management_fill(p->clock, msg, id)) {
+		msg_put(msg);
+		return NULL;
+	}
+	if (msg_pre_send(msg)) {
+		msg_put(msg);
+		return NULL;
+	}
+	return msg;
+}
+
 struct port *port_open(const char *phc_device,
 		       int phc_index,
 		       enum timestamp_type timestamping,
@@ -3648,6 +3673,7 @@ struct port *port_open(const char *phc_device,
 	if (!p->trp) {
 		goto err_log_name;
 	}
+	transport_set_get(p->trp, port_transport_get, p);
 
 	if (p->bmca == BMCA_NOOP && !port_is_uds(p)) {
 		if (p->master_only) {

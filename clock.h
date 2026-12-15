@@ -206,6 +206,18 @@ void clock_send_notification(struct clock *c, struct ptp_message *msg,
 			     enum notification event);
 
 /**
+ * Fill in the response to a management GET of one of the clock's
+ * datasets, for use within ptp4l rather than over the management
+ * protocol. Only the datasets, TIME_STATUS_NP and
+ * GRANDMASTER_SETTINGS_NP are supported.
+ * @param c      The clock instance.
+ * @param rsp    The response message, as from port_management_notify().
+ * @param id     The management ID.
+ * @return       One (1) if the response was filled in, zero otherwise.
+ */
+int clock_management_fill(struct clock *c, struct ptp_message *rsp, int id);
+
+/**
  * Construct and send notification to subscribers about an event that
  * occured on the clock.
  * @param c      The clock instance.
