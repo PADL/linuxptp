@@ -415,6 +415,9 @@ void clock_path_trace_update(struct clock *c, struct ptp_message *m)
 	}
 	c->path_length = 0;
 	if (!extra) {
+		/* No path from the parent (not gPTP, or its port's
+		 * path_trace_enabled 0): the path begins here. */
+		clock_path_trace_own(c);
 		return;
 	}
 	ptt = (struct path_trace_tlv *) extra->tlv;

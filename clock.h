@@ -248,8 +248,10 @@ void clock_path_trace_set(struct clock *c, const struct ClockIdentity *cid,
 /**
  * Set the clock's pathTrace from the parent's Announce, unless the clock
  * is a relay, which uses clock_path_trace_set(): the pathSequence
- * of its path trace TLV with the own identity appended, or empty when 'm'
- * is NULL, has no path trace TLV, or the list would exceed PATH_TRACE_MAX.
+ * of its path trace TLV with the own identity appended; the own identity
+ * alone when 'm' is NULL or has no path trace TLV (a parent outside gPTP,
+ * or a parent port with path_trace_enabled 0); empty when the list would
+ * exceed PATH_TRACE_MAX.
  * @param c  The clock instance.
  * @param m  The parent's Announce message in host byte order, or NULL.
  */
